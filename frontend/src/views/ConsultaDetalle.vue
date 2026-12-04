@@ -1,7 +1,7 @@
 <template>
-  <div>
+  <div style="max-width: 560px; margin: 0 auto">
     <router-link to="/consultas" style="font-size:14px; color:#1a73e8">← Volver a consultas</router-link>
-    <div v-if="consulta" class="card" style="margin-top: 20px; max-width: 560px">
+    <div v-if="consulta" class="card" style="margin-top: 20px">
       <h2>Consulta #{{ consulta.id }}</h2>
       <div class="detail-row"><span class="label">Afiliado</span><span>{{ consulta.afiliado?.nombreCompleto }}</span></div>
       <div class="detail-row"><span class="label">DNI</span><span>{{ consulta.afiliado?.dni }}</span></div>
@@ -10,7 +10,7 @@
       <div class="detail-row"><span class="label">Fecha y hora</span><span>{{ formatFecha(consulta.fechaHora) }}</span></div>
       <div class="detail-row"><span class="label">Modalidad</span><span>{{ consulta.modalidad }}</span></div>
       <div class="detail-row"><span class="label">Estado</span><span>{{ consulta.estado }}</span></div>
-      <div class="detail-row"><span class="label">Motivo</span><span>{{ consulta.motivo }}</span></div>
+      <div class="detail-row"><span class="label">Motivo</span><span class="motivo">{{ consulta.motivo }}</span></div>
 
       <div style="margin-top: 24px">
         <div class="form-group">
@@ -85,6 +85,10 @@ export default {
 </script>
 
 <style scoped>
+.motivo {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .detail-row {
   display: flex;
   padding: 10px 0;

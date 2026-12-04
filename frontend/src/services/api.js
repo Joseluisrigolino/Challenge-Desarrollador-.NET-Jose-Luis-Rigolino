@@ -2,6 +2,10 @@ import axios from 'axios'
 
 const BASE_URL = 'http://localhost:5000'
 
+export const motivosApi = {
+  getAll: () => axios.get(`${BASE_URL}/motivos`)
+}
+
 export const consultasApi = {
   getAll:             ()          => axios.get(`${BASE_URL}/consultas`),
   getById:            (id)        => axios.get(`${BASE_URL}/consultas/${id}`),

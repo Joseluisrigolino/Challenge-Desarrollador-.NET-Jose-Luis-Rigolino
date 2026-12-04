@@ -22,6 +22,12 @@ La base de datos SQLite (`consultas.db`) se crea automáticamente en la primera 
 
 **Swagger:** http://localhost:5000/swagger
 
+## Fuera de alcance — mejoras generales de funcionamiento
+
+Esta rama reúne los arreglos de compilación, los ajustes de interfaz y validación del formulario y el catálogo de motivos. La política de cupos de nutrición se trabaja en su propia rama.
+
+En Swagger, `GET /motivos` lista los motivos activos, `POST /motivos` crea o reactiva un motivo por nombre y `DELETE /motivos/{id}` lo quita del selector. `POST /consultas` recibe el `motivoId` seleccionado. Las consultas guardan el nombre del motivo al momento de la reserva para conservar el historial.
+
 ---
 
 ## Frontend

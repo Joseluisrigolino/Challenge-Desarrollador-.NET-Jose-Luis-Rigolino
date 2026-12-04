@@ -26,10 +26,12 @@
           <td>
             <span :class="['badge', `badge-${consulta.estado?.toLowerCase()}`]">{{ consulta.estado }}</span>
           </td>
-          <td>{{ consulta.motivo }}</td>
+          <td class="motivo">{{ consulta.motivo }}</td>
           <td>
-            <button type="button" @click="$router.push(`/consultas/${consulta.id}`)">Ver</button>
-            <button class="btn-danger" style="margin-left: 8px" @click="cancelar(consulta.id)">Cancelar</button>
+            <div class="consulta-acciones">
+              <button type="button" @click="$router.push(`/consultas/${consulta.id}`)">Ver</button>
+              <button type="button" class="btn-danger" @click="cancelar(consulta.id)">Cancelar</button>
+            </div>
           </td>
         </tr>
       </tbody>
@@ -68,6 +70,16 @@ export default {
 </script>
 
 <style scoped>
+.consulta-acciones {
+  display: inline-flex;
+  align-items: stretch;
+  gap: 8px;
+  white-space: nowrap;
+}
+.motivo {
+  max-width: 260px;
+  overflow-wrap: anywhere;
+}
 .badge {
   padding: 3px 10px;
   border-radius: 12px;

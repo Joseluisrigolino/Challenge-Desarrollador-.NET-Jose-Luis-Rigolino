@@ -11,9 +11,12 @@ public class AppDbContext : DbContext
     public DbSet<Consulta> Consultas { get; set; }
     public DbSet<Profesional> Profesionales { get; set; }
     public DbSet<Sede> Sedes { get; set; }
+    public DbSet<MotivoConsulta> MotivosConsulta { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        modelBuilder.Entity<MotivoConsulta>().HasIndex(m => m.NombreNormalizado).IsUnique();
+
         modelBuilder.Entity<Consulta>()
             .Property(c => c.Estado)
             .HasConversion<string>();

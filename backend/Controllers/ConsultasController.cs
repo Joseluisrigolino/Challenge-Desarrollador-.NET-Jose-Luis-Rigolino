@@ -1,6 +1,8 @@
+using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using ConsultasPlan.Data;
+using ConsultasPlan.Helpers;
 using ConsultasPlan.Models;
 
 namespace ConsultasPlan.Controllers;
@@ -38,8 +40,26 @@ public class ConsultasController : ControllerBase
     }
 
     [HttpPost]
-    public async Task<IActionResult> CrearConsulta([FromBody] Consulta consulta)
+    public async Task<IActionResult> CrearConsulta([FromBody] CrearConsultaRequest request)
     {
+        await using var transaction = await _context.Database.BeginTransactionAsync();
+        var motivo = await _context.MotivosConsulta
+            .SingleOrDefaultAsync(m => m.Id == request.MotivoId && m.Activo);
+        if (motivo == null)
+        {
+            ModelState.AddModelError(nameof(request.MotivoId), "Seleccioná un motivo disponible.");
+            return ValidationProblem(ModelState);
+        }
+
+        var consulta = new Consulta
+        {
+            AfiliadoId = request.AfiliadoId,
+            ProfesionalId = request.ProfesionalId,
+            FechaHora = request.FechaHora!.Value,
+            Modalidad = request.Modalidad!.Value,
+            Motivo = motivo.Nombre
+        };
+
         var afiliado = await _context.Afiliados.FindAsync(consulta.AfiliadoId);
         if (afiliado == null)
             return NotFound(new { mensaje = "Afiliado no encontrado." });
@@ -62,6 +82,7 @@ public class ConsultasController : ControllerBase
         consulta.Estado = EstadoConsulta.Pendiente;
         _context.Consultas.Add(consulta);
         await _context.SaveChangesAsync();
+        await transaction.CommitAsync();
         return CreatedAtAction(nameof(GetById), new { id = consulta.Id }, consulta);
     }
 
@@ -117,6 +138,25 @@ public class ConsultasController : ControllerBase
         await _context.SaveChangesAsync();
         return Ok(consulta);
     }
+}
+
+public class CrearConsultaRequest
+{
+    [Range(1, int.MaxValue, ErrorMessage = "Seleccioná un afiliado.")]
+    public int AfiliadoId { get; set; }
+
+    [Range(1, int.MaxValue, ErrorMessage = "Seleccioná un profesional.")]
+    public int ProfesionalId { get; set; }
+
+    [Required(ErrorMessage = "Ingresá la fecha y hora de la consulta.")]
+    public DateTime? FechaHora { get; set; }
+
+    [Required(ErrorMessage = "Seleccioná una modalidad.")]
+    [EnumDataType(typeof(ModalidadConsulta), ErrorMessage = "Seleccioná una modalidad válida.")]
+    public ModalidadConsulta? Modalidad { get; set; }
+
+    [Range(1, int.MaxValue, ErrorMessage = "Seleccioná un motivo de consulta.")]
+    public int MotivoId { get; set; }
 }
 
 public class ActualizarEstadoRequest

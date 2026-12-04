@@ -34,6 +34,7 @@ using (var scope = app.Services.CreateScope())
     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
     db.Database.EnsureCreated();
     DbSeeder.Seed(db);
+    CatalogoMotivos.Inicializar(db);
 }
 
 app.UseSwagger();
