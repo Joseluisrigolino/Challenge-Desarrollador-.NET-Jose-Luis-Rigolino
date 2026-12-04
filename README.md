@@ -24,17 +24,19 @@ La base de datos SQLite (`consultas.db`) se crea automáticamente en la primera 
 
 ## Cupo de consultas presenciales de nutrición
 
-El cupo es de una consulta por mes y seis por año calendario, según la fecha del turno. Los meses sin uso caducan al terminar el mes. Se aplica al afiliado de **Plan Integral** atendido presencialmente por un profesional de **Nutrición**. Plan Integral es un supuesto de implementación porque el enunciado no identifica un plan específico.
+El cupo es de una consulta por mes y seis por año calendario, según la fecha del turno. Los meses sin uso caducan al terminar el mes. Se aplica al afiliado de **Plan Integral** cuando la consulta es **presencial** y el motivo tiene especialidad **Nutrición**, con independencia de la especialidad del profesional. Plan Integral es un supuesto de implementación porque el enunciado no identifica un plan específico.
 
 Según el análisis funcional, las consultas pendientes y confirmadas reservan cupo y las atendidas lo utilizan. Se adoptó como supuesto que una cancelación o inasistencia libera cupo. La disponibilidad se calcula a partir del historial, incluye los turnos preexistentes que cumplen los criterios y no cambia el contador general `consultasUsadas` del afiliado.
 
-`GET /consultas/disponibilidad` devuelve el cupo mensual y anual, las consultas utilizadas y reservadas. La API revalida cualquier nueva ocupación dentro de la misma transacción que guarda el cambio. La especialidad propia del motivo se propone para una ampliación futura en la que el tipo de consulta pueda ser independiente de la especialidad del profesional.
+`GET /consultas/disponibilidad` recibe el motivo seleccionado y devuelve su especialidad, el cupo mensual y anual y las consultas utilizadas y reservadas cuando aplica. La API revalida cualquier nueva ocupación dentro de la misma transacción que guarda el cambio.
+
+Cada turno guarda la especialidad de su motivo al momento de crearse. Al actualizar una base anterior, los turnos existentes toman la especialidad del motivo cuando el catálogo permite identificarla. Para los motivos históricos genéricos se usa la especialidad del profesional como respaldo. Los motivos sin especialidad en turnos nuevos quedan sin clasificar.
 
 ## Fuera de alcance — mejoras generales de funcionamiento
 
 Esta rama reúne los arreglos de compilación, los ajustes de interfaz y validación del formulario y el catálogo de motivos. La política de cupos de nutrición se trabaja en su propia rama.
 
-En Swagger, `GET /motivos` lista los motivos activos, `POST /motivos` crea o reactiva un motivo por nombre y `DELETE /motivos/{id}` lo quita del selector. `POST /consultas` recibe el `motivoId` seleccionado. Las consultas guardan el nombre del motivo al momento de la reserva para conservar el historial.
+En Swagger, `GET /motivos` lista los motivos activos y su especialidad, `POST /motivos` crea o reactiva un motivo por nombre con una especialidad opcional, `PUT /motivos/{id}/especialidad` la actualiza y `DELETE /motivos/{id}` quita el motivo del selector. `POST /consultas` recibe el `motivoId` seleccionado.
 
 ---
 

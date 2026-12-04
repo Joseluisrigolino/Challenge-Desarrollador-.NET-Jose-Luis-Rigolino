@@ -42,7 +42,7 @@ public class ConsultasController : ControllerBase
     }
 
     [HttpGet("disponibilidad")]
-    public async Task<IActionResult> ConsultarDisponibilidad([FromQuery] DisponibilidadConsultaRequest request)
+    public async Task<IActionResult> ConsultarDisponibilidad([FromQuery] CrearConsultaRequest request)
     {
         var afiliado = await _context.Afiliados.FindAsync(request.AfiliadoId);
         if (afiliado == null)
@@ -52,7 +52,15 @@ public class ConsultasController : ControllerBase
         if (profesional == null)
             return NotFound(new { mensaje = "Profesional no encontrado." });
 
-        var cupo = await _cupo.ConsultarAsync(afiliado.Id, afiliado.Plan, profesional.Especialidad,
+        var motivo = await _context.MotivosConsulta
+            .SingleOrDefaultAsync(m => m.Id == request.MotivoId && m.Activo);
+        if (motivo == null)
+        {
+            ModelState.AddModelError(nameof(request.MotivoId), "Seleccioná un motivo disponible.");
+            return ValidationProblem(ModelState);
+        }
+
+        var cupo = await _cupo.ConsultarAsync(afiliado.Id, afiliado.Plan, motivo.Especialidad,
             request.Modalidad!.Value, request.FechaHora!.Value);
         return cupo == null ? Ok(new { aplica = false }) : Ok(cupo);
     }
@@ -75,7 +83,8 @@ public class ConsultasController : ControllerBase
             ProfesionalId = request.ProfesionalId,
             FechaHora = request.FechaHora!.Value,
             Modalidad = request.Modalidad!.Value,
-            Motivo = motivo.Nombre
+            Motivo = motivo.Nombre,
+            EspecialidadConsulta = motivo.Especialidad
         };
 
         var afiliado = await _context.Afiliados.FindAsync(consulta.AfiliadoId);
@@ -96,7 +105,7 @@ public class ConsultasController : ControllerBase
         if (consultaConflicto)
             return BadRequest(new { mensaje = "El profesional ya tiene una consulta en ese horario." });
 
-        var cupo = await _cupo.ConsultarAsync(afiliado.Id, afiliado.Plan, profesional.Especialidad,
+        var cupo = await _cupo.ConsultarAsync(afiliado.Id, afiliado.Plan, consulta.EspecialidadConsulta,
             consulta.Modalidad, consulta.FechaHora);
         if (cupo is { PuedeReservar: false })
             return Conflict(cupo);
@@ -181,13 +190,12 @@ public class ConsultasController : ControllerBase
             return null;
 
         var afiliado = await _context.Afiliados.FindAsync(consulta.AfiliadoId);
-        var profesional = await _context.Profesionales.FindAsync(consulta.ProfesionalId);
-        return afiliado == null || profesional == null ? null : await _cupo.ConsultarAsync(afiliado.Id,
-            afiliado.Plan, profesional.Especialidad, consulta.Modalidad, consulta.FechaHora);
+        return afiliado == null ? null : await _cupo.ConsultarAsync(afiliado.Id,
+            afiliado.Plan, consulta.EspecialidadConsulta, consulta.Modalidad, consulta.FechaHora);
     }
 }
 
-public class DisponibilidadConsultaRequest
+public class CrearConsultaRequest
 {
     [Range(1, int.MaxValue, ErrorMessage = "Seleccioná un afiliado.")]
     public int AfiliadoId { get; set; }
@@ -201,10 +209,7 @@ public class DisponibilidadConsultaRequest
     [Required(ErrorMessage = "Seleccioná una modalidad.")]
     [EnumDataType(typeof(ModalidadConsulta), ErrorMessage = "Seleccioná una modalidad válida.")]
     public ModalidadConsulta? Modalidad { get; set; }
-}
 
-public class CrearConsultaRequest : DisponibilidadConsultaRequest
-{
     [Range(1, int.MaxValue, ErrorMessage = "Seleccioná un motivo de consulta.")]
     public int MotivoId { get; set; }
 }

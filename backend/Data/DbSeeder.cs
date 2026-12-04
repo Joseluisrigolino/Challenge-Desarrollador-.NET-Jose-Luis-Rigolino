@@ -71,7 +71,8 @@ public static class DbSeeder
                 Estado = estado,
                 Modalidad = modalidad,
                 FechaCreacion = fecha < hoy ? fecha.AddDays(-5) : hoy,
-                Motivo = motivo
+                Motivo = motivo,
+                EspecialidadConsulta = p.Especialidad
             });
         }
 

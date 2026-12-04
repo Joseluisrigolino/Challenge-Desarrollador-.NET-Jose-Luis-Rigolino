@@ -11,7 +11,7 @@ public class CupoNutricion(AppDbContext db)
         estado is EstadoConsulta.Pendiente or EstadoConsulta.Confirmado or EstadoConsulta.Atendido;
 
     public async Task<DisponibilidadNutricion?> ConsultarAsync(
-        int afiliadoId, string plan, string especialidad, ModalidadConsulta modalidad, DateTime fecha)
+        int afiliadoId, string plan, string? especialidad, ModalidadConsulta modalidad, DateTime fecha)
     {
         if (modalidad != ModalidadConsulta.Presencial || especialidad != Especialidad ||
             !string.Equals(plan.Trim(), "Plan Integral", StringComparison.OrdinalIgnoreCase))
@@ -19,7 +19,7 @@ public class CupoNutricion(AppDbContext db)
 
         var historial = await db.Consultas
             .Where(c => c.AfiliadoId == afiliadoId && c.Modalidad == ModalidadConsulta.Presencial &&
-                c.Profesional!.Especialidad == Especialidad && c.FechaHora.Year == fecha.Year &&
+                c.EspecialidadConsulta == Especialidad && c.FechaHora.Year == fecha.Year &&
                 (c.Estado == EstadoConsulta.Pendiente || c.Estado == EstadoConsulta.Confirmado ||
                  c.Estado == EstadoConsulta.Atendido))
             .GroupBy(c => new { Mes = c.FechaHora.Month, c.Estado })
@@ -36,6 +36,7 @@ public class CupoNutricion(AppDbContext db)
 
 public record DisponibilidadNutricion(int Anio, int Mes, int Utilizadas, int Reservadas, int OcupadasMes)
 {
+    public string Especialidad => CupoNutricion.Especialidad;
     public bool Aplica => true;
     public int LimiteMensual => 1;
     public int LimiteAnual => 6;

@@ -39,12 +39,12 @@
         <label for="motivo">Motivo</label>
         <select id="motivo" name="motivoId" :aria-invalid="Boolean(errores.motivoId)" aria-describedby="motivo-error" v-model="form.motivoId" required>
           <option value="">Seleccioná un motivo</option>
-          <option v-for="motivo in motivos" :key="motivo.id" :value="motivo.id">{{ motivo.nombre }}</option>
+          <option v-for="motivo in motivos" :key="motivo.id" :value="motivo.id">{{ motivo.nombre }}{{ motivo.especialidad ? ` — ${motivo.especialidad}` : '' }}</option>
         </select>
         <p v-if="errores.motivoId" id="motivo-error" class="form-error" role="alert">{{ errores.motivoId }}</p>
       </div>
       <section v-if="solicitudCupo && cupo?.aplica !== false" class="cupo" :class="{ 'cupo-agotado': errorCupo || cupo?.puedeReservar === false }" aria-live="polite">
-        <h3>Disponibilidad de consultas</h3>
+        <h3>Disponibilidad de consultas de {{ cupo?.especialidad || motivoSeleccionado?.especialidad }}</h3>
         <p v-if="consultandoCupo">Verificando disponibilidad…</p>
         <template v-else-if="errorCupo">
           <p class="form-error" role="alert">No fue posible verificar la disponibilidad de consultas.</p>
@@ -100,14 +100,16 @@ export default {
     }
   },
   computed: {
+    motivoSeleccionado() {
+      return this.motivos.find(m => m.id === this.form.motivoId)
+    },
     solicitudCupo() {
-      const { afiliadoId, profesionalId, modalidad, fechaHora } = this.form
+      const { afiliadoId, profesionalId, modalidad, fechaHora, motivoId } = this.form
       const afiliado = this.afiliados.find(a => a.id === afiliadoId)
-      const profesional = this.profesionales.find(p => p.id === profesionalId)
-      if (!fechaHora || modalidad !== 'Presencial' || profesional?.especialidad !== 'Nutrición' ||
+      if (!fechaHora || !profesionalId || modalidad !== 'Presencial' || this.motivoSeleccionado?.especialidad !== 'Nutrición' ||
           afiliado?.plan?.trim().toLowerCase() !== 'plan integral') return null
 
-      return { afiliadoId, profesionalId, modalidad, fechaHora }
+      return { afiliadoId, profesionalId, modalidad, fechaHora, motivoId }
     },
     confirmacionBloqueada() {
       return this.guardando || Boolean(this.solicitudCupo &&
@@ -175,7 +177,7 @@ export default {
         this.$router.push('/consultas')
       } catch (error) {
         const respuesta = error.response
-        if (respuesta?.data?.aplica && consultaCupoId === this.consultaCupoId) {
+        if (respuesta?.data?.aplica && this.solicitudCupo && consultaCupoId === this.consultaCupoId) {
           this.cupo = respuesta.data
           return
         }
