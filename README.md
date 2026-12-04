@@ -22,6 +22,14 @@ La base de datos SQLite (`consultas.db`) se crea automáticamente en la primera 
 
 **Swagger:** http://localhost:5000/swagger
 
+## Cupo de consultas presenciales de nutrición
+
+El cupo es de una consulta por mes y seis por año calendario, según la fecha del turno. Los meses sin uso caducan al terminar el mes. Se aplica al afiliado de **Plan Integral** atendido presencialmente por un profesional de **Nutrición**. Plan Integral es un supuesto de implementación porque el enunciado no identifica un plan específico.
+
+Según el análisis funcional, las consultas pendientes y confirmadas reservan cupo y las atendidas lo utilizan. Se adoptó como supuesto que una cancelación o inasistencia libera cupo. La disponibilidad se calcula a partir del historial, incluye los turnos preexistentes que cumplen los criterios y no cambia el contador general `consultasUsadas` del afiliado.
+
+`GET /consultas/disponibilidad` devuelve el cupo mensual y anual, las consultas utilizadas y reservadas. La API revalida cualquier nueva ocupación dentro de la misma transacción que guarda el cambio. La especialidad propia del motivo se propone para una ampliación futura en la que el tipo de consulta pueda ser independiente de la especialidad del profesional.
+
 ## Fuera de alcance — mejoras generales de funcionamiento
 
 Esta rama reúne los arreglos de compilación, los ajustes de interfaz y validación del formulario y el catálogo de motivos. La política de cupos de nutrición se trabaja en su propia rama.

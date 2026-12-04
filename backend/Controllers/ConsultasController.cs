@@ -12,10 +12,12 @@ namespace ConsultasPlan.Controllers;
 public class ConsultasController : ControllerBase
 {
     private readonly AppDbContext _context;
+    private readonly CupoNutricion _cupo;
 
-    public ConsultasController(AppDbContext context)
+    public ConsultasController(AppDbContext context, CupoNutricion cupo)
     {
         _context = context;
+        _cupo = cupo;
     }
 
     [HttpGet]
@@ -37,6 +39,22 @@ public class ConsultasController : ControllerBase
             .FirstOrDefaultAsync(c => c.Id == id);
         if (consulta == null) return NotFound();
         return Ok(consulta);
+    }
+
+    [HttpGet("disponibilidad")]
+    public async Task<IActionResult> ConsultarDisponibilidad([FromQuery] DisponibilidadConsultaRequest request)
+    {
+        var afiliado = await _context.Afiliados.FindAsync(request.AfiliadoId);
+        if (afiliado == null)
+            return NotFound(new { mensaje = "Afiliado no encontrado." });
+
+        var profesional = await _context.Profesionales.FindAsync(request.ProfesionalId);
+        if (profesional == null)
+            return NotFound(new { mensaje = "Profesional no encontrado." });
+
+        var cupo = await _cupo.ConsultarAsync(afiliado.Id, afiliado.Plan, profesional.Especialidad,
+            request.Modalidad!.Value, request.FechaHora!.Value);
+        return cupo == null ? Ok(new { aplica = false }) : Ok(cupo);
     }
 
     [HttpPost]
@@ -67,8 +85,8 @@ public class ConsultasController : ControllerBase
         if (afiliado.Bloqueado)
             return BadRequest(new { mensaje = "El afiliado se encuentra bloqueado para agendar consultas." });
 
-        var profesionalExiste = await _context.Profesionales.AnyAsync(p => p.Id == consulta.ProfesionalId);
-        if (!profesionalExiste)
+        var profesional = await _context.Profesionales.FindAsync(consulta.ProfesionalId);
+        if (profesional == null)
             return NotFound(new { mensaje = "Profesional no encontrado." });
 
         var consultaConflicto = await _context.Consultas.AnyAsync(c =>
@@ -77,6 +95,11 @@ public class ConsultasController : ControllerBase
             c.Estado != EstadoConsulta.Cancelado);
         if (consultaConflicto)
             return BadRequest(new { mensaje = "El profesional ya tiene una consulta en ese horario." });
+
+        var cupo = await _cupo.ConsultarAsync(afiliado.Id, afiliado.Plan, profesional.Especialidad,
+            consulta.Modalidad, consulta.FechaHora);
+        if (cupo is { PuedeReservar: false })
+            return Conflict(cupo);
 
         consulta.FechaCreacion = DateTime.UtcNow;
         consulta.Estado = EstadoConsulta.Pendiente;
@@ -117,30 +140,54 @@ public class ConsultasController : ControllerBase
     [HttpPost("{id}/atencion")]
     public async Task<IActionResult> RegistrarAtencion(int id)
     {
+        await using var transaction = await _context.Database.BeginTransactionAsync();
         var consulta = await _context.Consultas.FindAsync(id);
         if (consulta == null) return NotFound();
 
         if (!consulta.FechaHora.IsInCurrentYear())
             return BadRequest(new { mensaje = "Solo se pueden registrar atenciones de consultas del año en curso." });
 
+        var cupo = await VerificarNuevaOcupacion(consulta, EstadoConsulta.Atendido);
+        if (cupo is { PuedeReservar: false })
+            return Conflict(cupo);
+
         consulta.Estado = EstadoConsulta.Atendido;
         await _context.SaveChangesAsync();
+        await transaction.CommitAsync();
         return Ok(consulta);
     }
 
     [HttpPut("{id}/estado")]
     public async Task<IActionResult> ActualizarEstado(int id, [FromBody] ActualizarEstadoRequest request)
     {
+        await using var transaction = await _context.Database.BeginTransactionAsync();
         var consulta = await _context.Consultas.FindAsync(id);
         if (consulta == null) return NotFound();
+        var estado = request.Estado!.Value;
+        var cupo = await VerificarNuevaOcupacion(consulta, estado);
+        if (cupo is { PuedeReservar: false })
+            return Conflict(cupo);
 
-        consulta.Estado = request.Estado;
+        consulta.Estado = estado;
         await _context.SaveChangesAsync();
+        await transaction.CommitAsync();
         return Ok(consulta);
+    }
+
+    private async Task<DisponibilidadNutricion?> VerificarNuevaOcupacion(Consulta consulta, EstadoConsulta estado)
+    {
+        if (consulta.Modalidad != ModalidadConsulta.Presencial || !consulta.AfiliadoId.HasValue ||
+            CupoNutricion.OcupaCupo(consulta.Estado) || !CupoNutricion.OcupaCupo(estado))
+            return null;
+
+        var afiliado = await _context.Afiliados.FindAsync(consulta.AfiliadoId);
+        var profesional = await _context.Profesionales.FindAsync(consulta.ProfesionalId);
+        return afiliado == null || profesional == null ? null : await _cupo.ConsultarAsync(afiliado.Id,
+            afiliado.Plan, profesional.Especialidad, consulta.Modalidad, consulta.FechaHora);
     }
 }
 
-public class CrearConsultaRequest
+public class DisponibilidadConsultaRequest
 {
     [Range(1, int.MaxValue, ErrorMessage = "Seleccioná un afiliado.")]
     public int AfiliadoId { get; set; }
@@ -154,12 +201,17 @@ public class CrearConsultaRequest
     [Required(ErrorMessage = "Seleccioná una modalidad.")]
     [EnumDataType(typeof(ModalidadConsulta), ErrorMessage = "Seleccioná una modalidad válida.")]
     public ModalidadConsulta? Modalidad { get; set; }
+}
 
+public class CrearConsultaRequest : DisponibilidadConsultaRequest
+{
     [Range(1, int.MaxValue, ErrorMessage = "Seleccioná un motivo de consulta.")]
     public int MotivoId { get; set; }
 }
 
 public class ActualizarEstadoRequest
 {
-    public EstadoConsulta Estado { get; set; }
+    [Required(ErrorMessage = "Seleccioná un estado.")]
+    [EnumDataType(typeof(EstadoConsulta), ErrorMessage = "Seleccioná un estado válido.")]
+    public EstadoConsulta? Estado { get; set; }
 }

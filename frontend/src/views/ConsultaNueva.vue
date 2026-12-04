@@ -43,8 +43,32 @@
         </select>
         <p v-if="errores.motivoId" id="motivo-error" class="form-error" role="alert">{{ errores.motivoId }}</p>
       </div>
+      <section v-if="solicitudCupo && cupo?.aplica !== false" class="cupo" :class="{ 'cupo-agotado': errorCupo || cupo?.puedeReservar === false }" aria-live="polite">
+        <h3>Disponibilidad de consultas</h3>
+        <p v-if="consultandoCupo">Verificando disponibilidad…</p>
+        <template v-else-if="errorCupo">
+          <p class="form-error" role="alert">No fue posible verificar la disponibilidad de consultas.</p>
+          <button type="button" @click="consultarCupo">Reintentar</button>
+        </template>
+        <template v-else-if="cupo?.aplica">
+          <div class="cupo-periodos">
+            <div>
+              <span>Mensual — {{ nombreMes }}</span>
+              <strong :class="{ agotado: cupo.disponibleMensual === 0 }">{{ cupo.disponibleMensual }} / {{ cupo.limiteMensual }}</strong>
+              <small>Disponible</small>
+            </div>
+            <div>
+              <span>Anual — {{ cupo.anio }}</span>
+              <strong :class="{ agotado: cupo.disponibleAnual === 0 }">{{ cupo.disponibleAnual }} / {{ cupo.limiteAnual }}</strong>
+              <small>Disponibles</small>
+            </div>
+          </div>
+          <p class="cupo-uso">Utilizadas: {{ cupo.utilizadas }} · Reservadas: {{ cupo.reservadas }}</p>
+          <p :class="cupo.puedeReservar ? 'cupo-disponible' : 'form-error'">{{ cupo.mensaje }}</p>
+        </template>
+      </section>
       <p v-if="error" role="alert" class="form-error">{{ error }}</p>
-      <button type="submit">Confirmar consulta</button>
+      <button type="submit" :disabled="confirmacionBloqueada">Confirmar consulta</button>
     </form>
   </div>
 </template>
@@ -66,8 +90,38 @@ export default {
       afiliados: [],
       profesionales: [],
       motivos: [],
+      cupo: null,
+      consultandoCupo: false,
+      errorCupo: false,
+      consultaCupoId: 0,
+      guardando: false,
       errores: {},
       error: ''
+    }
+  },
+  computed: {
+    solicitudCupo() {
+      const { afiliadoId, profesionalId, modalidad, fechaHora } = this.form
+      const afiliado = this.afiliados.find(a => a.id === afiliadoId)
+      const profesional = this.profesionales.find(p => p.id === profesionalId)
+      if (!fechaHora || modalidad !== 'Presencial' || profesional?.especialidad !== 'Nutrición' ||
+          afiliado?.plan?.trim().toLowerCase() !== 'plan integral') return null
+
+      return { afiliadoId, profesionalId, modalidad, fechaHora }
+    },
+    confirmacionBloqueada() {
+      return this.guardando || Boolean(this.solicitudCupo &&
+        (this.consultandoCupo || this.errorCupo || !this.cupo || (this.cupo.aplica && !this.cupo.puedeReservar)))
+    },
+    nombreMes() {
+      return new Date(Date.UTC(2000, this.cupo.mes - 1, 1))
+        .toLocaleDateString('es-AR', { month: 'long', timeZone: 'UTC' })
+    }
+  },
+  watch: {
+    solicitudCupo: {
+      handler: 'consultarCupo',
+      flush: 'sync'
     }
   },
   async mounted() {
@@ -81,7 +135,24 @@ export default {
     }
   },
   methods: {
+    async consultarCupo() {
+      const consultaId = ++this.consultaCupoId
+      this.cupo = null
+      this.errorCupo = false
+      this.consultandoCupo = Boolean(this.solicitudCupo)
+      if (!this.solicitudCupo) return
+
+      try {
+        const { data } = await consultasApi.getDisponibilidad(this.solicitudCupo)
+        if (consultaId === this.consultaCupoId) this.cupo = data
+      } catch {
+        if (consultaId === this.consultaCupoId) this.errorCupo = true
+      } finally {
+        if (consultaId === this.consultaCupoId) this.consultandoCupo = false
+      }
+    },
     async guardar() {
+      if (this.confirmacionBloqueada) return
       this.error = ''
       const errores = {}
       if (!this.form.afiliadoId) errores.afiliadoId = 'Seleccioná un afiliado.'
@@ -91,6 +162,8 @@ export default {
       if (!this.form.motivoId) errores.motivoId = 'Seleccioná un motivo de consulta.'
       this.errores = errores
       if (Object.keys(errores).length) return
+      const consultaCupoId = this.consultaCupoId
+      this.guardando = true
       try {
         await consultasApi.create({
           afiliadoId: Number(this.form.afiliadoId),
@@ -102,6 +175,10 @@ export default {
         this.$router.push('/consultas')
       } catch (error) {
         const respuesta = error.response
+        if (respuesta?.data?.aplica && consultaCupoId === this.consultaCupoId) {
+          this.cupo = respuesta.data
+          return
+        }
         const erroresApi = respuesta?.data?.errors || {}
         for (const campo of Object.keys(this.form)) {
           const mensajes = erroresApi[campo] || erroresApi[campo[0].toUpperCase() + campo.slice(1)]
@@ -111,6 +188,8 @@ export default {
         this.error = respuesta
           ? respuesta.data?.mensaje || `No se pudo guardar la consulta (HTTP ${respuesta.status}).`
           : 'No se pudo conectar con el servidor. Reintentá en unos segundos.'
+      } finally {
+        this.guardando = false
       }
     }
   }
@@ -118,6 +197,30 @@ export default {
 </script>
 
 <style scoped>
+.cupo {
+  margin-bottom: 12px;
+  padding: 12px;
+  border: 1px solid #b6d4ed;
+  border-radius: 4px;
+  background: #eff7fd;
+  font-size: 13px;
+}
+
+.cupo-agotado {
+  border-color: #e9a5a5;
+  background: #fff5f5;
+}
+
+.cupo h3, .cupo p { margin: 0 0 8px; }
+.cupo h3 { font-size: 14px; }
+.cupo p:last-child { margin-bottom: 0; }
+.cupo-periodos { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.cupo-periodos strong { display: block; margin: 6px 0; font-size: 20px; color: #1a73e8; }
+.cupo-periodos .agotado { color: #d32f2f; }
+.cupo .cupo-uso { margin-top: 10px; padding-top: 8px; border-top: 1px solid #d4dce5; }
+.cupo-disponible { color: #236a36; }
+button:disabled { background: #aeb5be; cursor: not-allowed; }
+
 .form-error {
   margin: 4px 0 0;
   color: #d32f2f;
