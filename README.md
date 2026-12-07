@@ -32,6 +32,12 @@ Según el análisis funcional, las consultas pendientes y confirmadas reservan c
 
 Cada turno guarda la especialidad de su motivo al momento de crearse. Al actualizar una base anterior, los turnos existentes toman la especialidad del motivo cuando el catálogo permite identificarla. Para los motivos históricos genéricos se usa la especialidad del profesional como respaldo. Los motivos sin especialidad en turnos nuevos quedan sin clasificar.
 
+## Fuera de alcance — validación de fecha y horario
+
+Los turnos nuevos deben estar en el futuro, en la hora local de la agenda. El formulario consulta `GET /consultas/horario-disponible` antes de confirmar. La API vuelve a verificar la fecha y el horario en la transacción de alta y rechaza dos consultas no canceladas del mismo profesional en el mismo minuto, incluso si las envían con segundos distintos.
+
+Quedan fuera de alcance la duración y frecuencia de turnos, las franjas de atención, los descansos, los feriados y los solapamientos entre horarios distintos. La disponibilidad indica si existe una consulta registrada en ese minuto.
+
 ## Fuera de alcance — contador general de atenciones
 
 El contador `consultasUsadas` suma al pasar a Atendido y resta al salir de ese estado, con un mínimo de cero. El estado y el contador se guardan en la misma transacción. Se parte del valor existente de cada afiliado. El cupo de Nutrición se calcula por separado a partir del historial de consultas.

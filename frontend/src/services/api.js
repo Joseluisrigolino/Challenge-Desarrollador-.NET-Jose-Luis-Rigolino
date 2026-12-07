@@ -7,6 +7,7 @@ export const motivosApi = {
 }
 
 export const consultasApi = {
+  getHorario:        (params)    => axios.get(`${BASE_URL}/consultas/horario-disponible`, { params, timeout: 8000 }),
   getDisponibilidad: (params)    => axios.get(`${BASE_URL}/consultas/disponibilidad`, { params, timeout: 8000 }),
   getAll:             ()          => axios.get(`${BASE_URL}/consultas`),
   getById:            (id)        => axios.get(`${BASE_URL}/consultas/${id}`),

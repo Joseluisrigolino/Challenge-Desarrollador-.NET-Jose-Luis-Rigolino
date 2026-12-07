@@ -32,8 +32,10 @@
       </div>
       <div class="form-group">
         <label for="fecha-hora">Fecha y hora</label>
-        <input id="fecha-hora" name="fechaHora" :aria-invalid="Boolean(errores.fechaHora)" aria-describedby="fecha-hora-error" type="datetime-local" v-model="form.fechaHora" required />
-        <p v-if="errores.fechaHora" id="fecha-hora-error" class="form-error" role="alert">{{ errores.fechaHora }}</p>
+        <input id="fecha-hora" name="fechaHora" :aria-invalid="Boolean(errores.fechaHora || errorHorario)" aria-describedby="fecha-hora-error" type="datetime-local" v-model="form.fechaHora" required />
+        <p v-if="errores.fechaHora || errorHorario" id="fecha-hora-error" class="form-error" role="alert">{{ errores.fechaHora || errorHorario }}</p>
+        <small v-if="consultandoHorario" role="status">Verificando horario…</small>
+        <button v-if="reintentarHorario" type="button" @click="consultarHorario">Reintentar horario</button>
       </div>
       <div class="form-group">
         <label for="motivo">Motivo</label>
@@ -94,6 +96,9 @@ export default {
       consultandoCupo: false,
       errorCupo: false,
       consultaCupoId: 0,
+      consultandoHorario: false,
+      errorHorario: '',
+      reintentarHorario: false,
       guardando: false,
       errores: {},
       error: ''
@@ -103,16 +108,20 @@ export default {
     motivoSeleccionado() {
       return this.motivos.find(m => m.id === this.form.motivoId)
     },
+    solicitudHorario() {
+      const { profesionalId, fechaHora } = this.form
+      return fechaHora ? { profesionalId, fechaHora } : null
+    },
     solicitudCupo() {
       const { afiliadoId, profesionalId, modalidad, fechaHora, motivoId } = this.form
       const afiliado = this.afiliados.find(a => a.id === afiliadoId)
-      if (!fechaHora || !profesionalId || modalidad !== 'Presencial' || this.motivoSeleccionado?.especialidad !== 'Nutrición' ||
+      if (!this.esFechaFutura(fechaHora) || !profesionalId || modalidad !== 'Presencial' || this.motivoSeleccionado?.especialidad !== 'Nutrición' ||
           afiliado?.plan?.trim().toLowerCase() !== 'plan integral') return null
 
       return { afiliadoId, profesionalId, modalidad, fechaHora, motivoId }
     },
     confirmacionBloqueada() {
-      return this.guardando || Boolean(this.solicitudCupo &&
+      return this.guardando || this.consultandoHorario || Boolean(this.errorHorario) || Boolean(this.solicitudCupo &&
         (this.consultandoCupo || this.errorCupo || !this.cupo || (this.cupo.aplica && !this.cupo.puedeReservar)))
     },
     nombreMes() {
@@ -121,6 +130,10 @@ export default {
     }
   },
   watch: {
+    solicitudHorario: {
+      handler: 'consultarHorario',
+      flush: 'sync'
+    },
     solicitudCupo: {
       handler: 'consultarCupo',
       flush: 'sync'
@@ -137,6 +150,36 @@ export default {
     }
   },
   methods: {
+    esFechaFutura(fechaHora) {
+      return new Date(fechaHora).getTime() > Date.now()
+    },
+    async consultarHorario() {
+      const solicitud = this.solicitudHorario
+      this.errores.fechaHora = ''
+      this.errorHorario = ''
+      this.reintentarHorario = false
+      this.consultandoHorario = false
+      if (!solicitud) return
+      if (!this.esFechaFutura(solicitud.fechaHora)) {
+        this.errorHorario = 'Elegí una fecha y hora futura para la consulta.'
+        return
+      }
+      if (!solicitud.profesionalId) return
+
+      this.consultandoHorario = true
+      try {
+        const { data } = await consultasApi.getHorario(solicitud)
+        if (solicitud === this.solicitudHorario && !data.disponible) this.errorHorario = data.mensaje
+      } catch (error) {
+        if (solicitud === this.solicitudHorario) {
+          const mensaje = error.response?.data?.mensaje
+          this.errorHorario = mensaje || 'No fue posible verificar el horario del profesional.'
+          this.reintentarHorario = !mensaje
+        }
+      } finally {
+        if (solicitud === this.solicitudHorario) this.consultandoHorario = false
+      }
+    },
     async consultarCupo() {
       const consultaId = ++this.consultaCupoId
       this.cupo = null
@@ -161,10 +204,12 @@ export default {
       if (!this.form.profesionalId) errores.profesionalId = 'Seleccioná un profesional.'
       if (!this.form.modalidad) errores.modalidad = 'Seleccioná una modalidad.'
       if (!this.form.fechaHora) errores.fechaHora = 'Ingresá la fecha y hora de la consulta.'
+      else if (!this.esFechaFutura(this.form.fechaHora)) errores.fechaHora = 'Elegí una fecha y hora futura para la consulta.'
       if (!this.form.motivoId) errores.motivoId = 'Seleccioná un motivo de consulta.'
       this.errores = errores
       if (Object.keys(errores).length) return
       const consultaCupoId = this.consultaCupoId
+      const solicitudHorario = this.solicitudHorario
       this.guardando = true
       try {
         await consultasApi.create({
@@ -177,6 +222,10 @@ export default {
         this.$router.push('/consultas')
       } catch (error) {
         const respuesta = error.response
+        if (respuesta?.data?.campo === 'fechaHora' && solicitudHorario === this.solicitudHorario) {
+          this.errorHorario = respuesta.data.mensaje
+          return
+        }
         if (respuesta?.data?.aplica && this.solicitudCupo && consultaCupoId === this.consultaCupoId) {
           this.cupo = respuesta.data
           return

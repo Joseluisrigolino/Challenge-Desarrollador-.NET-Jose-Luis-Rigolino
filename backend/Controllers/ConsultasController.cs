@@ -13,6 +13,8 @@ public class ConsultasController : ControllerBase
 {
     private readonly AppDbContext _context;
     private readonly CupoNutricion _cupo;
+    private const string FechaPasada = "Elegí una fecha y hora futura para la consulta.";
+    private const string HorarioOcupado = "El profesional ya tiene una consulta en ese horario.";
 
     public ConsultasController(AppDbContext context, CupoNutricion cupo)
     {
@@ -69,6 +71,9 @@ public class ConsultasController : ControllerBase
     public async Task<IActionResult> CrearConsulta([FromBody] CrearConsultaRequest request)
     {
         await using var transaction = await _context.Database.BeginTransactionAsync();
+        if (request.FechaHora!.Value <= DateTime.Now)
+            return BadRequest(new { mensaje = FechaPasada, campo = "fechaHora" });
+
         var motivo = await _context.MotivosConsulta
             .SingleOrDefaultAsync(m => m.Id == request.MotivoId && m.Activo);
         if (motivo == null)
@@ -98,12 +103,8 @@ public class ConsultasController : ControllerBase
         if (profesional == null)
             return NotFound(new { mensaje = "Profesional no encontrado." });
 
-        var consultaConflicto = await _context.Consultas.AnyAsync(c =>
-            c.ProfesionalId == consulta.ProfesionalId &&
-            c.FechaHora == consulta.FechaHora &&
-            c.Estado != EstadoConsulta.Cancelado);
-        if (consultaConflicto)
-            return BadRequest(new { mensaje = "El profesional ya tiene una consulta en ese horario." });
+        if (await HorarioOcupadoAsync(consulta.ProfesionalId, consulta.FechaHora))
+            return BadRequest(new { mensaje = HorarioOcupado, campo = "fechaHora" });
 
         var cupo = await _cupo.ConsultarAsync(afiliado.Id, afiliado.Plan, consulta.EspecialidadConsulta,
             consulta.Modalidad, consulta.FechaHora);
@@ -116,6 +117,29 @@ public class ConsultasController : ControllerBase
         await _context.SaveChangesAsync();
         await transaction.CommitAsync();
         return CreatedAtAction(nameof(GetById), new { id = consulta.Id }, consulta);
+    }
+
+    [HttpGet("horario-disponible")]
+    public async Task<IActionResult> ConsultarHorario([FromQuery] HorarioConsultaRequest request)
+    {
+        var fecha = request.FechaHora!.Value;
+        if (fecha <= DateTime.Now)
+            return BadRequest(new { mensaje = FechaPasada, campo = "fechaHora" });
+
+        if (!await _context.Profesionales.AnyAsync(p => p.Id == request.ProfesionalId))
+            return NotFound(new { mensaje = "Profesional no encontrado." });
+
+        var disponible = !await HorarioOcupadoAsync(request.ProfesionalId, fecha);
+        return Ok(new { disponible, mensaje = disponible ? null : HorarioOcupado });
+    }
+
+    private Task<bool> HorarioOcupadoAsync(int profesionalId, DateTime fecha)
+    {
+        var inicio = fecha.AddTicks(-(fecha.Ticks % TimeSpan.TicksPerMinute));
+        var fin = inicio.AddTicks(TimeSpan.TicksPerMinute - 1);
+
+        return _context.Consultas.AnyAsync(c => c.ProfesionalId == profesionalId &&
+            c.FechaHora >= inicio && c.FechaHora <= fin && c.Estado != EstadoConsulta.Cancelado);
     }
 
     [HttpGet("cancelar/{id}")]
@@ -186,16 +210,19 @@ public class ConsultasController : ControllerBase
     }
 }
 
-public class CrearConsultaRequest
+public class HorarioConsultaRequest
 {
-    [Range(1, int.MaxValue, ErrorMessage = "Seleccioná un afiliado.")]
-    public int AfiliadoId { get; set; }
-
     [Range(1, int.MaxValue, ErrorMessage = "Seleccioná un profesional.")]
     public int ProfesionalId { get; set; }
 
     [Required(ErrorMessage = "Ingresá la fecha y hora de la consulta.")]
     public DateTime? FechaHora { get; set; }
+}
+
+public class CrearConsultaRequest : HorarioConsultaRequest
+{
+    [Range(1, int.MaxValue, ErrorMessage = "Seleccioná un afiliado.")]
+    public int AfiliadoId { get; set; }
 
     [Required(ErrorMessage = "Seleccioná una modalidad.")]
     [EnumDataType(typeof(ModalidadConsulta), ErrorMessage = "Seleccioná una modalidad válida.")]
