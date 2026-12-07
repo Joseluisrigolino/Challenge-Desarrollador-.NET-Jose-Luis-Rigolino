@@ -57,28 +57,26 @@ export default {
     formatFecha(fecha) {
       return new Date(fecha).toLocaleString('es-AR')
     },
-    async cambiarEstado() {
-      try {
-        const res = await consultasApi.actualizarEstado(this.consulta.id, { estado: this.nuevoEstado })
-        this.consulta = res.data
-      } catch (error) {
-        alert(error.response?.data?.mensaje || 'Error al procesar la solicitud')
-      }
+    cambiarEstado() {
+      return this.aplicarEstado(id => consultasApi.actualizarEstado(id, { estado: this.nuevoEstado }))
     },
-    async registrarAtencion() {
+    registrarAtencion() {
+      return this.aplicarEstado(consultasApi.registrarAtencion)
+    },
+    cancelar() {
+      return this.aplicarEstado(consultasApi.cancelar)
+    },
+    marcarInasistencia() {
+      return this.aplicarEstado(consultasApi.marcarInasistencia)
+    },
+    async aplicarEstado(operacion) {
       try {
-        const res = await consultasApi.registrarAtencion(this.consulta.id)
+        const res = await operacion(this.consulta.id)
         this.consulta = res.data
         this.nuevoEstado = this.consulta.estado
       } catch (error) {
         alert(error.response?.data?.mensaje || 'Error al procesar la solicitud')
       }
-    },
-    async cancelar() {
-      await consultasApi.cancelar(this.consulta.id)
-    },
-    async marcarInasistencia() {
-      await consultasApi.marcarInasistencia(this.consulta.id)
     }
   }
 }

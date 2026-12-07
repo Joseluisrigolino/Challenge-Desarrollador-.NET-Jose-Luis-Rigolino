@@ -32,6 +32,10 @@ Según el análisis funcional, las consultas pendientes y confirmadas reservan c
 
 Cada turno guarda la especialidad de su motivo al momento de crearse. Al actualizar una base anterior, los turnos existentes toman la especialidad del motivo cuando el catálogo permite identificarla. Para los motivos históricos genéricos se usa la especialidad del profesional como respaldo. Los motivos sin especialidad en turnos nuevos quedan sin clasificar.
 
+## Fuera de alcance — contador general de atenciones
+
+El contador `consultasUsadas` suma al pasar a Atendido y resta al salir de ese estado, con un mínimo de cero. El estado y el contador se guardan en la misma transacción. Se parte del valor existente de cada afiliado. El cupo de Nutrición se calcula por separado a partir del historial de consultas.
+
 ## Fuera de alcance — mejoras generales de funcionamiento
 
 Esta rama reúne los arreglos de compilación, los ajustes de interfaz y validación del formulario y el catálogo de motivos. La política de cupos de nutrición se trabaja en su propia rama.

@@ -119,63 +119,55 @@ public class ConsultasController : ControllerBase
     }
 
     [HttpGet("cancelar/{id}")]
-    public async Task<IActionResult> CancelarConsulta(int id)
-    {
-        var consulta = await _context.Consultas.FindAsync(id);
-        if (consulta == null) return NotFound();
-
-        if (consulta.FechaHora - DateTime.Now < TimeSpan.FromHours(23))
-            return BadRequest(new { mensaje = "No se puede cancelar con menos de 24 horas de anticipación." });
-
-        consulta.Estado = EstadoConsulta.Cancelado;
-        await _context.SaveChangesAsync();
-        return Ok(consulta);
-    }
+    public Task<IActionResult> CancelarConsulta(int id) =>
+        CambiarEstadoAsync(id, EstadoConsulta.Cancelado, consulta =>
+            consulta.FechaHora - DateTime.Now < TimeSpan.FromHours(23)
+                ? "No se puede cancelar con menos de 24 horas de anticipación."
+                : null);
 
     [HttpPost("{id}/inasistencia")]
-    public async Task<IActionResult> MarcarInasistencia(int id)
-    {
-        var consulta = await _context.Consultas.FindAsync(id);
-        if (consulta == null) return NotFound();
-
-        if (consulta.FechaHora > DateTime.Now)
-            return BadRequest(new { mensaje = "No se puede registrar una inasistencia sobre una consulta futura." });
-
-        consulta.Estado = EstadoConsulta.Inasistencia;
-        await _context.SaveChangesAsync();
-        return Ok(consulta);
-    }
+    public Task<IActionResult> MarcarInasistencia(int id) =>
+        CambiarEstadoAsync(id, EstadoConsulta.Inasistencia, consulta =>
+            consulta.FechaHora > DateTime.Now
+                ? "No se puede registrar una inasistencia sobre una consulta futura."
+                : null);
 
     [HttpPost("{id}/atencion")]
-    public async Task<IActionResult> RegistrarAtencion(int id)
-    {
-        await using var transaction = await _context.Database.BeginTransactionAsync();
-        var consulta = await _context.Consultas.FindAsync(id);
-        if (consulta == null) return NotFound();
-
-        if (!consulta.FechaHora.IsInCurrentYear())
-            return BadRequest(new { mensaje = "Solo se pueden registrar atenciones de consultas del año en curso." });
-
-        var cupo = await VerificarNuevaOcupacion(consulta, EstadoConsulta.Atendido);
-        if (cupo is { PuedeReservar: false })
-            return Conflict(cupo);
-
-        consulta.Estado = EstadoConsulta.Atendido;
-        await _context.SaveChangesAsync();
-        await transaction.CommitAsync();
-        return Ok(consulta);
-    }
+    public Task<IActionResult> RegistrarAtencion(int id) =>
+        CambiarEstadoAsync(id, EstadoConsulta.Atendido, consulta =>
+            !consulta.FechaHora.IsInCurrentYear()
+                ? "Solo se pueden registrar atenciones de consultas del año en curso."
+                : null);
 
     [HttpPut("{id}/estado")]
-    public async Task<IActionResult> ActualizarEstado(int id, [FromBody] ActualizarEstadoRequest request)
+    public Task<IActionResult> ActualizarEstado(int id, [FromBody] ActualizarEstadoRequest request) =>
+        CambiarEstadoAsync(id, request.Estado!.Value);
+
+    private async Task<IActionResult> CambiarEstadoAsync(
+        int id, EstadoConsulta estado, Func<Consulta, string?>? validar = null)
     {
         await using var transaction = await _context.Database.BeginTransactionAsync();
-        var consulta = await _context.Consultas.FindAsync(id);
+        var consulta = await _context.Consultas
+            .Include(c => c.Afiliado)
+            .Include(c => c.Profesional)
+            .FirstOrDefaultAsync(c => c.Id == id);
         if (consulta == null) return NotFound();
-        var estado = request.Estado!.Value;
+
+        var mensaje = validar?.Invoke(consulta);
+        if (mensaje != null) return BadRequest(new { mensaje });
+        if (consulta.Estado == estado) return Ok(consulta);
+
         var cupo = await VerificarNuevaOcupacion(consulta, estado);
         if (cupo is { PuedeReservar: false })
             return Conflict(cupo);
+
+        if (consulta.Afiliado is { } afiliado)
+        {
+            if (estado == EstadoConsulta.Atendido)
+                afiliado.ConsultasUsadas++;
+            else if (consulta.Estado == EstadoConsulta.Atendido && afiliado.ConsultasUsadas > 0)
+                afiliado.ConsultasUsadas--;
+        }
 
         consulta.Estado = estado;
         await _context.SaveChangesAsync();
@@ -185,13 +177,12 @@ public class ConsultasController : ControllerBase
 
     private async Task<DisponibilidadNutricion?> VerificarNuevaOcupacion(Consulta consulta, EstadoConsulta estado)
     {
-        if (consulta.Modalidad != ModalidadConsulta.Presencial || !consulta.AfiliadoId.HasValue ||
+        if (consulta.Modalidad != ModalidadConsulta.Presencial || consulta.Afiliado == null ||
             CupoNutricion.OcupaCupo(consulta.Estado) || !CupoNutricion.OcupaCupo(estado))
             return null;
 
-        var afiliado = await _context.Afiliados.FindAsync(consulta.AfiliadoId);
-        return afiliado == null ? null : await _cupo.ConsultarAsync(afiliado.Id,
-            afiliado.Plan, consulta.EspecialidadConsulta, consulta.Modalidad, consulta.FechaHora);
+        return await _cupo.ConsultarAsync(consulta.Afiliado.Id, consulta.Afiliado.Plan,
+            consulta.EspecialidadConsulta, consulta.Modalidad, consulta.FechaHora);
     }
 }
 
