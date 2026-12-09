@@ -18,9 +18,38 @@ dotnet run
 
 El servidor levanta en **http://localhost:5000**.
 
-La base de datos SQLite (`consultas.db`) se crea automáticamente en la primera ejecución junto con los datos iniciales.
+Cada instalación genera su propio archivo SQLite (`consultas.db`) en el directorio de ejecución del backend. En el primer arranque se cargan los registros de ejemplo de [`DbSeeder.cs`](backend/Data/DbSeeder.cs) y los ocho motivos iniciales de [`CatalogoMotivos.cs`](backend/Data/CatalogoMotivos.cs). Los turnos y afiliados que se agreguen durante una ejecución quedan en ese archivo. Git excluye las bases generadas. Los afiliados «Demo Cupos» de las capturas pertenecen al entorno de prueba preparado durante el desarrollo.
 
 **Swagger:** http://localhost:5000/swagger
+
+## Frontend
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+El cliente levanta en **http://localhost:5173**.
+
+## Casos para probar con los datos iniciales
+
+Arrancá con una base recién inicializada. En **Nueva consulta**, elegí un profesional de Nutrición, modalidad **Presencial**, motivo **Seguimiento nutricional** y un horario libre. Para ver los saldos sin alterar los datos, completá la selección sin confirmar el turno.
+
+El año de los datos iniciales corresponde al año en que se creó la base. El mes corriente de los ejemplos es el mes de esa primera ejecución. Para evaluar períodos ya transcurridos, consultá `GET /consultas/disponibilidad` en Swagger. El formulario de alta exige que el turno sea futuro.
+
+| Caso | Afiliado y período | Resultado esperado |
+| --- | --- | --- |
+| Cupo completo | Gonzalo Herrera, mes y año de la inicialización, en un horario libre. | Mensual `1/1`, anual `6/6`. Tiene un turno inicial de Clínica Médica que queda fuera del cupo. |
+| Último cupo anual disponible | Mariana López, diciembre del año de la inicialización. | Mensual `1/1`, anual `1/6`, 5 utilizadas y 0 reservadas. |
+| Cupo mensual agotado | Sofía Vargas, mes de la inicialización. | Mensual `0/1`, anual `5/6`. |
+| Cupo anual agotado | Roberto Quintana, diciembre del año de la inicialización. | Mensual `1/1`, anual `0/6`, 6 utilizadas y 0 reservadas. |
+| Ambos cupos agotados | Roberto Quintana, junio del año de la inicialización. | Mensual `0/1` y anual `0/6`. Usá Swagger si junio ya pasó. |
+| Consulta virtual | Roberto Quintana, modalidad **Virtual**, motivo **Seguimiento nutricional**. | El panel se oculta. La API responde con `aplica: false`. |
+
+En Swagger, `GET /afiliados`, `GET /profesionales` y `GET /motivos` permiten obtener los IDs para probar `GET /consultas/disponibilidad`. Completá `afiliadoId`, `profesionalId`, `motivoId`, `fechaHora` (formato `AAAA-MM-DDTHH:mm:ss`) y `modalidad`.
+
+También podés probar las validaciones generales. Al elegir una fecha pasada o un minuto ocupado por el mismo profesional, el formulario informa el error debajo de **Fecha y hora**. Para probar el contador, anotá primero el valor de **Consultas usadas** del afiliado. Pasar una consulta a **Atendido** suma uno. Volver a un estado que no sea **Atendido** resta uno, con un mínimo de cero. Hacé las pruebas que guardan cambios sobre una instalación de prueba.
 
 ## Cupo de consultas presenciales de nutrición
 
@@ -44,21 +73,9 @@ El contador `consultasUsadas` suma al pasar a Atendido y resta al salir de ese e
 
 ## Fuera de alcance — mejoras generales de funcionamiento
 
-Esta rama reúne los arreglos de compilación, los ajustes de interfaz y validación del formulario y el catálogo de motivos. La política de cupos de nutrición se trabaja en su propia rama.
+La rama `main` integra la política de cupos y las mejoras generales. Estas últimas incluyen los arreglos de compilación, los ajustes de interfaz, la validación del formulario y el catálogo de motivos.
 
 En Swagger, `GET /motivos` lista los motivos activos y su especialidad, `POST /motivos` crea o reactiva un motivo por nombre con una especialidad opcional, `PUT /motivos/{id}/especialidad` la actualiza y `DELETE /motivos/{id}` quita el motivo del selector. `POST /consultas` recibe el `motivoId` seleccionado.
-
----
-
-## Frontend
-
-```bash
-cd frontend
-npm install
-npm run dev
-```
-
-El cliente levanta en **http://localhost:5173**.
 
 ---
 
